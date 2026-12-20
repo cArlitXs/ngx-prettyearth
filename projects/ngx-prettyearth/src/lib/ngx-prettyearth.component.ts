@@ -1,87 +1,105 @@
 import {
+  ChangeDetectionStrategy,
   Component,
-  EventEmitter,
-  Input,
-  OnDestroy,
-  OnInit,
-  Output,
+  computed,
+  effect,
+  inject,
+  input,
+  output,
 } from '@angular/core';
-import { BehaviorSubject } from 'rxjs';
-import { IPrettyearth, NgxPrettyearthService } from './ngx-prettyearth.service';
+import { IPrettyearth } from './ngx-prettyearth.model';
+import { NgxPrettyearthService } from './ngx-prettyearth.service';
 
 @Component({
   selector: 'ngx-prettyearth',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="containerImg">
-      <picture>
-        <source
-          media="(max-width: 640px)"
-          [srcset]="prettyearth?.getValue()?.image | safe: 'url'"
-        />
-        <img
-          class="img"
-          [src]="prettyearth?.getValue()?.image | safe: 'url'"
-          [alt]="
-            prettyearth?.getValue()?.region +
-            (prettyearth?.getValue()?.region ? ' - ' : '') +
-            prettyearth?.getValue()?.country
-          "
-        />
-      </picture>
+    <div class="container-img">
+      @if (prettyearth(); as current) {
+        <picture>
+          <source media="(max-width: 640px)" [srcset]="current.image" />
+          <img
+            class="img"
+            [src]="current.image"
+            [alt]="imageAlt()"
+            fetchpriority="high"
+          />
+        </picture>
+      }
     </div>
-    <ng-content></ng-content>
+    <ng-content />
   `,
-  styles: [
-    `
-      :host {
-        margin: 0;
-        padding: 0;
-        z-index: -1;
-      }
-      .containerImg {
-        position: relative;
-        width: 100vw;
-        height: 100vh;
-      }
-      .img {
-        position: absolute;
-        display: inline-block;
-        width: 100%;
-        height: 100%;
-        border-style: none;
-        object-fit: cover;
-      }
-    `,
-  ],
+  styles: `
+    :host {
+      display: block;
+      margin: 0;
+      padding: 0;
+    }
+
+    .container-img {
+      position: relative;
+      width: 100vw;
+      width: 100dvw;
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
+      background-color: #0b0d17;
+    }
+
+    .img {
+      position: absolute;
+      inset: 0;
+      display: block;
+      width: 100%;
+      height: 100%;
+      border-style: none;
+      object-fit: cover;
+    }
+  `,
 })
-export class NgxPrettyearthComponent implements OnInit, OnDestroy {
-  public prettyearth!: BehaviorSubject<IPrettyearth>;
+export class NgxPrettyearthComponent {
+  private readonly prettyearthService = inject(NgxPrettyearthService);
 
-  @Input() public interval: number | undefined;
-  @Output() public change: EventEmitter<IPrettyearth> = new EventEmitter();
+  /** Current image signal exposed from the service. */
+  public readonly prettyearth = this.prettyearthService.prettyearth;
 
-  constructor(private prettyearthService: NgxPrettyearthService) {
-    this.prettyearthService.prettyearth.subscribe(
-      (prettyearth: IPrettyearth): void => {
-        this.prettyearth = new BehaviorSubject(prettyearth);
-        this.change.emit(prettyearth);
+  /** Interval in milliseconds to automatically switch to a random picture (minimum 1000ms). */
+  public readonly interval = input<number | undefined>(undefined);
+
+  /** Emits whenever the displayed EarthView image changes. */
+  public readonly imageChange = output<IPrettyearth>();
+
+  protected readonly imageAlt = computed(() => {
+    const current = this.prettyearth();
+    if (!current) {
+      return '';
+    }
+    return [current.region, current.country].filter(Boolean).join(' - ');
+  });
+
+  constructor() {
+    effect((onCleanup) => {
+      const intervalMs = this.interval();
+      if (intervalMs !== undefined) {
+        this.prettyearthService.setInterval(intervalMs);
+        onCleanup(() => {
+          this.prettyearthService.stopInterval();
+        });
       }
-    );
-  }
+    });
 
-  ngOnInit(): void {
-    if (this.interval) this.prettyearthService.setInterval(this.interval);
-    this.change.emit(this.prettyearthService.prettyearth.getValue());
-  }
-
-  ngOnDestroy(): void {
-    this.prettyearthService.destroy();
+    effect(() => {
+      const current = this.prettyearth();
+      if (current) {
+        this.imageChange.emit(current);
+      }
+    });
   }
 
   /**
-   * Get a random picture
+   * Loads a new random picture.
    */
-  public async getRandomPic(): Promise<void> {
-    await this.prettyearthService.call();
+  public getRandomPic(): Promise<IPrettyearth | null> {
+    return this.prettyearthService.call();
   }
 }

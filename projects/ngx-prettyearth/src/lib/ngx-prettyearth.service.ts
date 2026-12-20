@@ -1,103 +1,187 @@
-import { Injectable } from '@angular/core';
-import { create } from 'apisauce';
-import { BehaviorSubject, interval, Observable, Subscription } from 'rxjs';
+import { isPlatformBrowser } from '@angular/common';
+import { HttpClient } from '@angular/common/http';
+import { Injectable, PLATFORM_ID, inject, signal } from '@angular/core';
+import {
+  BehaviorSubject,
+  Observable,
+  Subscription,
+  catchError,
+  firstValueFrom,
+  interval,
+  shareReplay,
+  throwError,
+} from 'rxjs';
+import { IPrettyearth } from './ngx-prettyearth.model';
 
-export interface IPrettyearth {
-  country: string;
-  image: string;
-  map: string;
-  region: string;
-}
+export const EARTHVIEW_API_URL =
+  'https://raw.githubusercontent.com/limhenry/earthview/master/earthview.json';
+
+const STORAGE_KEY = 'prettyearth';
+const MIN_INTERVAL_MS = 1000;
 
 @Injectable({
   providedIn: 'root',
 })
 export class NgxPrettyearthService {
-  private api = create({
-    baseURL:
-      'https://raw.githubusercontent.com/limhenry/earthview/master/earthview.json',
-    headers: { Accept: 'application/vnd.github.v3+json' },
-  });
+  private readonly http = inject(HttpClient);
+  private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
-  private key: string = 'prettyearth';
-  public prettyearth!: BehaviorSubject<IPrettyearth>;
+  private readonly _prettyearth = signal<IPrettyearth | null>(null);
+  private readonly _prettyearth$ = new BehaviorSubject<IPrettyearth | null>(null);
 
-  private timeInterval: Observable<number> | undefined;
-  private subscription: Subscription | undefined;
+  /** Current EarthView image as an Angular Signal. */
+  public readonly prettyearth = this._prettyearth.asReadonly();
+
+  /** Current EarthView image as an RxJS Observable. */
+  public readonly prettyearth$: Observable<IPrettyearth | null> =
+    this._prettyearth$.asObservable();
+
+  private imagesCache$: Observable<IPrettyearth[]> | null = null;
+  private intervalSubscription?: Subscription;
 
   constructor() {
-    this.init();
+    if (this.isBrowser) {
+      void this.init();
+    }
   }
 
   private async init(): Promise<void> {
-    const item: IPrettyearth = JSON.parse(
-      localStorage.getItem(this.key) as string
-    ) as IPrettyearth;
-
-    this.prettyearth = new BehaviorSubject(item);
-
-    if (item) this.prettyearth.next(item);
-    else await this.call();
-  }
-
-  /**
-   * Call this func to set `prettyearth`.
-   */
-  public async call(): Promise<void> {
-    const { ok, data, problem, originalError } = await this.api.get('');
-    if (ok) {
-      const randomResponse: IPrettyearth = (data as Array<IPrettyearth>)[
-        this.getRandomInt(0, (data as Array<IPrettyearth>).length)
-      ] as IPrettyearth;
-      this.prettyearth.next(randomResponse);
-      localStorage.setItem(this.key, JSON.stringify(randomResponse));
+    const cached = this.readFromStorage();
+    if (cached) {
+      this.setPrettyearth(cached);
     } else {
-      console.error(problem, originalError?.toJSON());
+      await this.call();
     }
   }
 
   /**
-   * Call this func to delete image from localStorage
+   * Picks a random image from the EarthView gallery, updates state, and persists it in `localStorage`.
    */
-  public destroy(): void {
-    localStorage.removeItem(this.key);
-    this.subscription?.unsubscribe();
-    this.prettyearth.unsubscribe();
+  public async call(): Promise<IPrettyearth | null> {
+    try {
+      const images = await firstValueFrom(this.getImages());
+      if (!images.length) {
+        return null;
+      }
+
+      const currentImageUrl = this._prettyearth()?.image;
+      let randomIndex = this.getRandomInt(0, images.length);
+      if (images.length > 1 && images[randomIndex].image === currentImageUrl) {
+        randomIndex = (randomIndex + 1) % images.length;
+      }
+
+      const selected = images[randomIndex];
+      this.setPrettyearth(selected);
+      this.writeToStorage(selected);
+      return selected;
+    } catch (error) {
+      console.error('NgxPrettyearthService: failed to load EarthView image.', error);
+      return null;
+    }
   }
 
   /**
-   * Interval to call `prettyearth`
-   * @param {number} time In miliseconds
-   * @default 1000 ms
+   * Stops any active interval, clears the stored image from `localStorage`, and resets current state.
    */
-  public setInterval(timeInterval: number = 5000): void {
-    if (timeInterval >= 1000) {
-      this.subscription?.unsubscribe();
-      this.timeInterval = interval(timeInterval);
-      this.subscription = this.timeInterval.subscribe(async () => {
-        await this.call();
+  public destroy(): void {
+    this.stopInterval();
+    this.removeFromStorage();
+    this.setPrettyearth(null);
+  }
+
+  /**
+   * Starts (or restarts) a periodic interval that fetches a random image.
+   * @param timeInterval Interval duration in milliseconds (minimum `1000`, default `5000`).
+   */
+  public setInterval(timeInterval = 5000): void {
+    if (!this.isBrowser) {
+      return;
+    }
+
+    if (timeInterval >= MIN_INTERVAL_MS) {
+      this.stopInterval();
+      this.intervalSubscription = interval(timeInterval).subscribe(() => {
+        void this.call();
       });
     } else {
       console.error(
-        'ERROR: Interval must be greater than or equal to 1000 milliseconds'
+        `ERROR: Interval must be greater than or equal to ${MIN_INTERVAL_MS} milliseconds`
       );
     }
   }
 
   /**
-   * To stop the interval
+   * Stops the active image rotation interval.
    */
   public stopInterval(): void {
-    this.subscription?.unsubscribe();
-    this.timeInterval = undefined;
+    this.intervalSubscription?.unsubscribe();
+    this.intervalSubscription = undefined;
   }
 
-  /**
-   * Returns a random integer between min (included) and max (excluded)
-   * @param {number} min
-   * @param {number} max
-   * @returns {number} number
-   */
+  private getImages(): Observable<IPrettyearth[]> {
+    if (!this.imagesCache$) {
+      this.imagesCache$ = this.http.get<IPrettyearth[]>(EARTHVIEW_API_URL).pipe(
+        shareReplay({ bufferSize: 1, refCount: false }),
+        catchError((error) => {
+          this.imagesCache$ = null;
+          return throwError(() => error);
+        })
+      );
+    }
+    return this.imagesCache$;
+  }
+
+  private setPrettyearth(value: IPrettyearth | null): void {
+    this._prettyearth.set(value);
+    this._prettyearth$.next(value);
+  }
+
+  private readFromStorage(): IPrettyearth | null {
+    if (!this.isBrowser) {
+      return null;
+    }
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) {
+        return null;
+      }
+      const parsed: unknown = JSON.parse(raw);
+      if (
+        parsed &&
+        typeof parsed === 'object' &&
+        'image' in parsed &&
+        typeof (parsed as IPrettyearth).image === 'string'
+      ) {
+        return parsed as IPrettyearth;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  private writeToStorage(value: IPrettyearth): void {
+    if (!this.isBrowser) {
+      return;
+    }
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
+    } catch {
+      // Ignore storage quota or privacy mode errors
+    }
+  }
+
+  private removeFromStorage(): void {
+    if (!this.isBrowser) {
+      return;
+    }
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+
   private getRandomInt(min: number, max: number): number {
     return Math.floor(Math.random() * (max - min)) + min;
   }

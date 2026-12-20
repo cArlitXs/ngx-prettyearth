@@ -1,7 +1,7 @@
 {
   "name": "ngx-prettyearth",
-  "version": "0.0.4",
-  "description": "Component to show random picture from Google Earth Image Gallery.",
+  "version": "2.0.0",
+  "description": "Angular component to display random pictures from the Google Earth Image Gallery.",
   "keywords": [
     "google earth",
     "image",
@@ -12,6 +12,10 @@
     "frontend"
   ],
   "homepage": "https://github.com/cArlitXs/ngx-prettyearth",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cArlitXs/ngx-prettyearth.git"
+  },
   "bugs": {
     "url": "https://github.com/cArlitXs/ngx-prettyearth/issues",
     "email": "carlos.alvarez.dev@gmail.com"
@@ -23,11 +27,12 @@
     "url": "https://github.com/cArlitXs"
   },
   "peerDependencies": {
-    "@angular/common": "^13.1.0",
-    "@angular/core": "^13.1.0",
-    "apisauce": "^2.1.5"
+    "@angular/common": "^22.0.0",
+    "@angular/core": "^22.0.0",
+    "rxjs": "^7.8.0"
   },
-  "dependencies": {
-    "tslib": "^2.3.0"
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/public-api.ts"
   }
 }
