@@ -1,6 +1,6 @@
 # ngx-prettyearth [![version](https://img.shields.io/npm/v/ngx-prettyearth?style=flat-square)](https://www.npmjs.com/package/ngx-prettyearth)
 
-Angular standalone component and service to show random pictures from the Google Earth Image Gallery.
+Angular standalone component and Signal-first service to show random pictures from the Google Earth Image Gallery — built with Angular 22 Signals and `httpResource` (`HttpClient`), with **zero RxJS or Axios dependencies**.
 
 > Inspired by [EarthView](https://github.com/limhenry/earthview) & [PrettyEarth](https://github.com/evertdespiegeleer/PrettyEarth).
 
@@ -14,11 +14,11 @@ Angular standalone component and service to show random pictures from the Google
 - [Setup](#setup)
 - [Usage](#usage)
   - [Component](#component)
-  - [Service (Signals & RxJS)](#service-signals--rxjs)
+  - [Service (100% Signals)](#service-100-signals)
 - [API Reference](#api-reference)
-  - [Component Inputs & Outputs](#component-inputs--outputs)
+  - [Component Inputs, Outputs & Signals](#component-inputs-outputs--signals)
   - [Component Methods](#component-methods)
-  - [Service Members & Methods](#service-members--methods)
+  - [Service Signals & Methods](#service-signals--methods)
   - [Interfaces](#interfaces)
 - [Migrating from v0.x to v2.0](#migrating-from-v0x-to-v20)
 - [Support](#support)
@@ -35,7 +35,8 @@ See live demo [here](https://carlitxs.github.io/ngx-prettyearth/).
 ## Requirements
 
 - Angular `>= 22.0.0`
-- No external HTTP dependencies (`apisauce` / `axios` are no longer required — uses Angular's built-in `HttpClient`)
+- Zero external HTTP dependencies (`apisauce` / `axios` removed — uses Angular's built-in `httpResource` backed by `HttpClient`)
+- Pure Angular Signals API (no RxJS imports in the library)
 
 ---
 
@@ -103,9 +104,9 @@ Minimal usage without options:
 <ngx-prettyearth />
 ```
 
-### Service (Signals & RxJS)
+### Service (100% Signals)
 
-If you prefer to build your own UI, inject `NgxPrettyearthService` directly and read the `prettyearth` Signal (or subscribe to `prettyearth$`):
+If you prefer to build your own UI, inject `NgxPrettyearthService` and read its Signals directly:
 
 ```typescript
 import { Component, inject } from '@angular/core';
@@ -117,52 +118,51 @@ import { NgxPrettyearthService } from 'ngx-prettyearth';
     @if (prettyearth(); as current) {
       <img [src]="current.image" [alt]="current.country" />
     }
-    <button type="button" (click)="next()">Next</button>
+    <button type="button" (click)="next()" [disabled]="loading()">Next</button>
   `,
 })
 export class CustomComponent {
   private readonly prettyearthService = inject(NgxPrettyearthService);
   protected readonly prettyearth = this.prettyearthService.prettyearth;
+  protected readonly loading = this.prettyearthService.loading;
 
   next(): void {
-    void this.prettyearthService.call();
+    this.prettyearthService.call();
   }
 }
-```
-
-Using the RxJS Observable:
-
-```typescript
-this.prettyearthService.prettyearth$.subscribe((prettyearth) => {
-  console.log(prettyearth);
-});
 ```
 
 ---
 
 ## API Reference
 
-### Component Inputs & Outputs
+### Component Inputs, Outputs & Signals
 
-| Name          | Kind     | Type                    | Description                                                     |
-| ------------- | -------- | ----------------------- | --------------------------------------------------------------- |
+| Name          | Kind     | Type                    | Description                                                          |
+| ------------- | -------- | ----------------------- | -------------------------------------------------------------------- |
 | `interval`    | `input`  | `number \| undefined`   | Time interval in milliseconds to switch to a random image (`>= 1000`) |
-| `imageChange` | `output` | `IPrettyearth`          | Emits whenever the displayed EarthView image changes            |
+| `imageChange` | `output` | `IPrettyearth`          | Emits whenever the displayed EarthView image changes                 |
+| `prettyearth` | `Signal` | `IPrettyearth \| null`  | Current image exposed as a read-only Signal                          |
+| `loading`     | `Signal` | `boolean`               | Whether the EarthView gallery request is currently loading           |
+| `error`       | `Signal` | `Error \| undefined`    | Last fetch error, if any                                             |
 
 ### Component Methods
 
-- `getRandomPic(): Promise<IPrettyearth | null>` — Loads a new random picture.
+- `getRandomPic(): void` — Loads a new random picture.
 
-### Service Members & Methods
+### Service Signals & Methods
 
-| Member / Method                | Type / Return                  | Description                                                                 |
-| ------------------------------ | ------------------------------ | --------------------------------------------------------------------------- |
-| `prettyearth`                  | `Signal<IPrettyearth \| null>` | Current image exposed as a read-only Angular Signal                         |
-| `prettyearth$`                 | `Observable<IPrettyearth \| null>` | Current image exposed as an RxJS Observable                             |
-| `call()`                       | `Promise<IPrettyearth \| null>` | Picks a random image (caching the gallery JSON in memory) and stores it in `localStorage` |
-| `setInterval(ms = 5000)`       | `void`                         | Starts/restarts automatic rotation (`ms >= 1000`)                           |
-| `stopInterval()`               | `void`                         | Stops the active rotation interval                                          |
-| `destroy()`                    | `void`                         | Stops the interval, clears `localStorage`, and resets current state         |
+| Member / Method          | Type / Return                 | Description                                                                                      |
+| ------------------------ | ----------------------------- | ------------------------------------------------------------------------------------------------ |
+| `prettyearth`            | `Signal<IPrettyearth \| null>`| Current image exposed as a read-only Angular Signal                                              |
+| `images`                 | `Signal<IPrettyearth[]>`      | Cached gallery list fetched once via `httpResource`                                              |
+| `loading`                | `Signal<boolean>`             | Whether the EarthView gallery request is currently loading                                       |
+| `error`                  | `Signal<Error \| undefined>`  | Last fetch error, or `undefined` if none                                                         |
+| `isIntervalActive`       | `Signal<boolean>`             | Whether automatic image rotation is currently active                                             |
+| `call()`                 | `void`                        | Picks a random image (caching the gallery via `httpResource`) and stores it in `localStorage`    |
+| `setInterval(ms = 5000)` | `void`                        | Starts/restarts automatic rotation (`ms >= 1000`)                                                |
+| `stopInterval()`         | `void`                        | Stops the active rotation interval                                                               |
+| `destroy()`              | `void`                        | Stops the interval, clears `localStorage`, and resets current state                              |
 
 ### Interfaces
 
@@ -181,8 +181,8 @@ export interface IPrettyearth {
 
 - **Angular 22+ & Standalone**: `NgxPrettyearthModule` was removed. Import `NgxPrettyearthComponent` directly in `imports`.
 - **No `apisauce` / `axios`**: Uninstall `apisauce` and ensure `provideHttpClient()` is registered in your app providers.
+- **100% Signals (no RxJS)**: `service.prettyearth` is now a read-only `Signal<IPrettyearth | null>` instead of a `BehaviorSubject`, powered internally by `httpResource`.
 - **Output renamed**: `(change)` was renamed to `(imageChange)` to avoid colliding with the native DOM `change` event.
-- **Signals + RxJS**: `service.prettyearth` is now a read-only Signal; use `service.prettyearth$` if you need an RxJS `Observable`.
 
 ---
 

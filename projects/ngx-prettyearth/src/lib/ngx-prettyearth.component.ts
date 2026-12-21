@@ -63,6 +63,12 @@ export class NgxPrettyearthComponent {
   /** Current image signal exposed from the service. */
   public readonly prettyearth = this.prettyearthService.prettyearth;
 
+  /** Whether the gallery request is currently loading. */
+  public readonly loading = this.prettyearthService.loading;
+
+  /** Last fetch error from the service, if any. */
+  public readonly error = this.prettyearthService.error;
+
   /** Interval in milliseconds to automatically switch to a random picture (minimum 1000ms). */
   public readonly interval = input<number | undefined>(undefined);
 
@@ -99,7 +105,7 @@ export class NgxPrettyearthComponent {
   /**
    * Loads a new random picture.
    */
-  public getRandomPic(): Promise<IPrettyearth | null> {
-    return this.prettyearthService.call();
+  public getRandomPic(): void {
+    this.prettyearthService.call();
   }
 }

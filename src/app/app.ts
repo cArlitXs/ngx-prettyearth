@@ -10,7 +10,7 @@ import {
   imports: [NgxPrettyearthComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <ngx-prettyearth [interval]="interval" (imageChange)="onChange($event)">
+    <ngx-prettyearth [interval]="interval()" (imageChange)="onChange($event)">
       <div class="action-wrapper">
         <button
           type="button"
@@ -160,7 +160,7 @@ import {
 export class App {
   private readonly prettyearthService = inject(NgxPrettyearthService);
 
-  protected readonly interval = 10_000;
+  protected readonly interval = signal(10_000);
   protected readonly prettyearth = signal<IPrettyearth | null>(
     this.prettyearthService.prettyearth()
   );
@@ -170,7 +170,7 @@ export class App {
   }
 
   protected getNewPic(): void {
-    void this.prettyearthService.call();
+    this.prettyearthService.call();
   }
 
   protected stopInterval(): void {
@@ -178,6 +178,6 @@ export class App {
   }
 
   protected continueInterval(): void {
-    this.prettyearthService.setInterval(this.interval);
+    this.prettyearthService.setInterval(this.interval());
   }
 }

@@ -3,6 +3,7 @@ import {
   HttpTestingController,
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
+import { ApplicationRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { IPrettyearth } from './ngx-prettyearth.model';
 import {
@@ -28,6 +29,7 @@ const MOCK_IMAGES: IPrettyearth[] = [
 describe('NgxPrettyearthService', () => {
   let service: NgxPrettyearthService;
   let httpTesting: HttpTestingController;
+  let appRef: ApplicationRef;
 
   beforeEach(() => {
     localStorage.clear();
@@ -35,6 +37,7 @@ describe('NgxPrettyearthService', () => {
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
     httpTesting = TestBed.inject(HttpTestingController);
+    appRef = TestBed.inject(ApplicationRef);
   });
 
   afterEach(() => {
@@ -43,21 +46,28 @@ describe('NgxPrettyearthService', () => {
     localStorage.clear();
   });
 
-  it('should fetch an image on init when localStorage is empty and cache the gallery list', async () => {
+  it('should fetch images via httpResource on init when localStorage is empty and cache them in Signals', async () => {
     service = TestBed.inject(NgxPrettyearthService);
+    TestBed.tick();
+    expect(service.loading()).toBe(true);
 
     const req = httpTesting.expectOne(EARTHVIEW_API_URL);
     expect(req.request.method).toBe('GET');
     req.flush(MOCK_IMAGES);
+    await appRef.whenStable();
 
-    await Promise.resolve();
+    expect(service.loading()).toBe(false);
+    expect(service.error()).toBeUndefined();
+    expect(service.images()).toEqual(MOCK_IMAGES);
+
     const first = service.prettyearth();
     expect(first).toBeTruthy();
     expect(MOCK_IMAGES).toContainEqual(first!);
     expect(localStorage.getItem('prettyearth')).toBe(JSON.stringify(first));
 
-    // Subsequent call() should reuse cached list (no new HTTP request) and rotate image
-    const second = await service.call();
+    // Subsequent call() reuses cached signal without triggering a new HTTP request
+    service.call();
+    const second = service.prettyearth();
     expect(second).toBeTruthy();
     expect(second?.image).not.toBe(first?.image);
     httpTesting.expectNone(EARTHVIEW_API_URL);
@@ -67,26 +77,41 @@ describe('NgxPrettyearthService', () => {
     localStorage.setItem('prettyearth', JSON.stringify(MOCK_IMAGES[0]));
 
     service = TestBed.inject(NgxPrettyearthService);
+    TestBed.tick();
 
     httpTesting.expectNone(EARTHVIEW_API_URL);
     expect(service.prettyearth()).toEqual(MOCK_IMAGES[0]);
+    expect(service.loading()).toBe(false);
+  });
+
+  it('should track interval status via isIntervalActive signal and stop cleanly', () => {
+    localStorage.setItem('prettyearth', JSON.stringify(MOCK_IMAGES[0]));
+    service = TestBed.inject(NgxPrettyearthService);
+
+    expect(service.isIntervalActive()).toBe(false);
+    service.setInterval(2000);
+    expect(service.isIntervalActive()).toBe(true);
+    service.stopInterval();
+    expect(service.isIntervalActive()).toBe(false);
   });
 
   it('should clear storage and state on destroy() while keeping service usable', async () => {
     localStorage.setItem('prettyearth', JSON.stringify(MOCK_IMAGES[0]));
     service = TestBed.inject(NgxPrettyearthService);
+    TestBed.tick();
 
     service.destroy();
     expect(service.prettyearth()).toBeNull();
     expect(localStorage.getItem('prettyearth')).toBeNull();
 
-    const callPromise = service.call();
+    service.call();
+    TestBed.tick();
+
     const req = httpTesting.expectOne(EARTHVIEW_API_URL);
     req.flush(MOCK_IMAGES);
+    await appRef.whenStable();
 
-    const next = await callPromise;
-    expect(next).toBeTruthy();
-    expect(service.prettyearth()).toEqual(next);
+    expect(service.prettyearth()).toBeTruthy();
   });
 
   it('should log an error and ignore intervals below 1000ms', () => {
@@ -96,6 +121,7 @@ describe('NgxPrettyearthService', () => {
 
     service.setInterval(500);
 
+    expect(service.isIntervalActive()).toBe(false);
     expect(errorSpy).toHaveBeenCalledOnce();
     errorSpy.mockRestore();
   });

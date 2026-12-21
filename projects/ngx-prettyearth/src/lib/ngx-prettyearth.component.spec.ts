@@ -54,7 +54,7 @@ describe('NgxPrettyearthComponent', () => {
     expect(img?.getAttribute('fetchpriority')).toBe('high');
   });
 
-  it('should emit imageChange when an image is loaded', async () => {
+  it('should emit imageChange when a new image is loaded', async () => {
     const emitted: IPrettyearth[] = [];
     const sub = component.imageChange.subscribe((val) => emitted.push(val));
 
@@ -65,11 +65,12 @@ describe('NgxPrettyearthComponent', () => {
       map: 'https://www.google.com/maps/@64.96,-19.02,12z',
     };
 
-    const promise = component.getRandomPic();
+    component.getRandomPic();
+    TestBed.tick();
+
     const req = httpTesting.expectOne(EARTHVIEW_API_URL);
     req.flush([nextImage]);
 
-    await promise;
     await fixture.whenStable();
 
     expect(emitted).toContainEqual(nextImage);
