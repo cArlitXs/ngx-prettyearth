@@ -43,4 +43,4 @@ jobs:
         run: npm run test:lib
 
       - name: Publish to npm via Trusted Publishing (OIDC)
-        run: npm publish dist/ngx-prettyearth --access public --provenance
+        run: npm publish ./dist/ngx-prettyearth --access public --provenance
